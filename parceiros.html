@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parceiros – Footwear Atelier</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    :root {
+      --sidebar-bg: #12151e;
+      --sidebar-width: 220px;
+      --nav-active: #1e6ef7;
+      --text-muted-light: #8a93a8;
+    }
+    body { background: #f4f6fb; font-family: 'Segoe UI', sans-serif; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: var(--sidebar-width);
+      min-height: 100vh;
+      background: var(--sidebar-bg);
+      position: fixed;
+      top: 0; left: 0;
+      display: flex;
+      flex-direction: column;
+      z-index: 100;
+    }
+    .sidebar-logo { padding: 24px 20px 16px; border-bottom: 1px solid #1e2333; }
+    .sidebar-logo .brand { color: #fff; font-weight: 700; font-size: 1rem; letter-spacing: .04em; line-height: 1.2; }
+    .sidebar-logo .sub { color: var(--text-muted-light); font-size: .72rem; }
+    .sidebar-nav { flex: 1; padding: 12px 0; }
+    .nav-item-link {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px;
+      color: var(--text-muted-light);
+      text-decoration: none;
+      font-size: .88rem;
+      transition: background .15s, color .15s;
+    }
+    .nav-item-link:hover { background: #1a1f30; color: #fff; }
+    .nav-item-link.active {
+      background: rgba(30,110,247,.18);
+      color: #fff;
+      border-left: 3px solid var(--nav-active);
+    }
+    .nav-item-link i { font-size: 1rem; }
+    .sidebar-bottom { padding: 16px 20px; border-top: 1px solid #1e2333; }
+    .btn-nova-descarga {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--nav-active); color: #fff;
+      border: none; border-radius: 8px;
+      padding: 10px 0; width: 100%;
+      font-size: .85rem; font-weight: 600;
+      cursor: pointer; margin-bottom: 16px;
+      text-decoration: none;
+    }
+    .btn-nova-descarga:hover { background: #1558d6; color: #fff; }
+    .sidebar-footer-link { display: flex; align-items: center; gap: 10px; color: var(--text-muted-light); font-size: .82rem; text-decoration: none; padding: 6px 0; }
+    .sidebar-footer-link:hover { color: #fff; }
+
+    /* ── Top bar ── */
+    .topbar {
+      position: fixed;
+      top: 0; left: var(--sidebar-width); right: 0;
+      height: 56px;
+      background: #fff;
+      display: flex; align-items: center;
+      padding: 0 28px;
+      border-bottom: 1px solid #e9ecef;
+      z-index: 99;
+      gap: 16px;
+    }
+    .topbar .search-wrap { flex: 1; max-width: 340px; position: relative; }
+    .topbar .search-wrap input {
+      border: none; background: #f4f6fb;
+      border-radius: 8px; padding: 7px 14px 7px 36px;
+      font-size: .85rem; width: 100%; outline: none;
+    }
+    .topbar .search-wrap i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #adb5bd; }
+    .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--nav-active); color: #fff; display: flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; }
+    .user-info { text-align: right; }
+    .user-info .uname { font-size: .82rem; font-weight: 600; color: #12151e; }
+    .user-info .urole { font-size: .72rem; color: #adb5bd; }
+
+    /* ── Main ── */
+    .main-content { margin-left: var(--sidebar-width); padding: 84px 32px 40px; }
+
+    /* ── Stat pills ── */
+    .stat-pill { background: #fff; border: 1px solid #dee2e6; border-radius: 10px; padding: 10px 20px; display: inline-flex; flex-direction: column; }
+    .stat-pill .sp-value { font-size: 1.1rem; font-weight: 700; color: #12151e; }
+    .stat-pill .sp-label { font-size: .72rem; color: #6c757d; }
+
+    /* ── Tab pills ── */
+    .tab-pill {
+      display: inline-flex; align-items: center;
+      background: #12151e; color: #fff;
+      border-radius: 8px; padding: 8px 20px;
+      font-size: .85rem; font-weight: 600;
+      cursor: pointer; border: none;
+      text-decoration: none;
+    }
+    .tab-pill:hover { background: #1a1f30; color: #fff; }
+
+    /* ── Partner card ── */
+    .partner-card {
+      background: #fff;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06);
+      transition: box-shadow .2s;
+    }
+    .partner-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.1); }
+    .partner-img { width: 100%; height: 160px; object-fit: cover; }
+    .partner-body { padding: 14px 16px; }
+    .partner-tag {
+      position: absolute; top: 10px; left: 10px;
+      font-size: .62rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .06em; border-radius: 6px; padding: 3px 9px;
+    }
+    .tag-premium { background: #fff8e1; color: #f57f17; }
+    .tag-low-stock { background: #ffebee; color: #c62828; }
+    .tag-top { background: #e8f5e9; color: #2e7d32; }
+    .partner-name { font-size: 1rem; font-weight: 700; color: #12151e; }
+    .partner-loc { font-size: .76rem; color: #6c757d; display: flex; align-items: center; gap: 4px; }
+    .partner-icon { width: 28px; height: 28px; background: #f4f6fb; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: .9rem; color: #495057; margin-top: -14px; margin-right: 10px; float: right; }
+    .meta-label { font-size: .68rem; text-transform: uppercase; color: #adb5bd; letter-spacing: .06em; margin-top: 10px; }
+    .meta-value { font-size: .82rem; font-weight: 600; color: #12151e; }
+    .volume-value { font-size: 1rem; font-weight: 700; color: #12151e; }
+    .partner-actions { display: flex; gap: 8px; margin-top: 14px; }
+    .btn-encomendas { flex:1; border: 1px solid #dee2e6; background: #fff; border-radius: 8px; padding: 7px 0; font-size: .78rem; font-weight: 600; color: #495057; cursor: pointer; text-align: center; text-decoration: none; }
+    .btn-encomendas:hover { background: #f8f9fa; color: #12151e; }
+    .btn-mensagem { flex:1; background: var(--nav-active); border: none; border-radius: 8px; padding: 7px 0; font-size: .78rem; font-weight: 600; color: #fff; cursor: pointer; text-align: center; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-mensagem:hover { background: #1558d6; color: #fff; }
+
+    /* ── Add partner card ── */
+    .add-partner-card {
+      background: #fff;
+      border-radius: 14px;
+      border: 2px dashed #dee2e6;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      min-height: 340px;
+      cursor: pointer;
+      transition: border-color .2s;
+      text-decoration: none;
+    }
+    .add-partner-card:hover { border-color: var(--nav-active); }
+    .add-partner-card .add-icon { width: 48px; height: 48px; background: #f4f6fb; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #adb5bd; margin-bottom: 12px; }
+    .add-partner-card .add-title { font-size: .9rem; font-weight: 700; color: #12151e; }
+    .add-partner-card .add-sub { font-size: .76rem; color: #adb5bd; text-align: center; padding: 0 20px; }
+
+    /* ── Footer / pagination ── */
+    .pagination .page-link { border-radius: 8px; border: 1px solid #dee2e6; color: #495057; margin: 0 2px; }
+    .pagination .page-item.active .page-link { background: var(--nav-active); border-color: var(--nav-active); color: #fff; }
+    .footer-note { font-size: .72rem; color: #adb5bd; }
+  </style>
+</head>
+<body>
+
+<!-- ════════ SIDEBAR ════════ -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="brand">FOOTWEAR<br>ATELIER</div>
+    <div class="sub mt-1">Supplier Portal</div>
+  </div>
+  <nav class="sidebar-nav">
+    <a href="dashboard.html" class="nav-item-link"><i class="bi bi-grid-1x2"></i> Dashboard</a>
+    <a href="inventario.html" class="nav-item-link"><i class="bi bi-archive"></i> Inventário</a>
+    <a href="pedidos.html" class="nav-item-link"><i class="bi bi-cart3"></i> Pedidos</a>
+    <a href="parceiros.html" class="nav-item-link active"><i class="bi bi-gem"></i> Parceiros</a>
+    <a href="#" class="nav-item-link"><i class="bi bi-chat-left-text"></i> Mensagens</a>
+  </nav>
+  <div class="sidebar-bottom">
+    <a href="#" class="btn-nova-descarga"><i class="bi bi-plus-lg"></i> Nova Descarga</a>
+    <a href="#" class="sidebar-footer-link"><i class="bi bi-gear"></i> Definições</a>
+    <a href="#" class="sidebar-footer-link"><i class="bi bi-question-circle"></i> Suporte</a>
+  </div>
+</aside>
+
+<!-- ════════ TOP BAR ════════ -->
+<div class="topbar">
+  <div class="search-wrap">
+    <i class="bi bi-search"></i>
+    <input type="text" placeholder="Search partners or locations...">
+  </div>
+  <div class="topbar-right">
+    <i class="bi bi-bell text-muted"></i>
+    <i class="bi bi-gear text-muted"></i>
+    <div class="user-info">
+      <div class="uname">Ricardo Alves</div>
+      <div class="urole">Field Manager</div>
+    </div>
+    <div class="avatar">RA</div>
+  </div>
+</div>
+
+<!-- ════════ MAIN ════════ -->
+<main class="main-content">
+  <!-- Header -->
+  <div class="d-flex align-items-start justify-content-between mb-4 flex-wrap gap-3">
+    <div>
+      <p class="text-uppercase text-muted mb-1" style="font-size:.7rem;letter-spacing:.1em;">NETWORK OVERVIEW</p>
+      <h1 class="fw-bold mb-3" style="font-size:2rem;">Parceiros</h1>
+      <div class="d-flex gap-3 flex-wrap">
+        <div class="stat-pill">
+          <span class="sp-value">42 <span style="font-size:.8rem;font-weight:400;color:#6c757d;">Parceiros</span></span>
+          <span class="sp-label">Ativos</span>
+        </div>
+        <div class="stat-pill">
+          <span class="sp-value">€1.2M <span style="font-size:.8rem;font-weight:400;color:#6c757d;">Annual Volume</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+    <a href="#" class="tab-pill">Lojas</a>
+    <button class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2">
+      <i class="bi bi-sliders"></i> Filtros
+    </button>
+  </div>
+
+  <!-- Partner grid -->
+  <div class="row g-3 mb-4">
+    <!-- CalcinhaShop -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <div class="partner-card">
+        <div style="position:relative;">
+          <img src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=600&q=80" class="partner-img" alt="CalcinhaShop">
+          <span class="partner-tag tag-premium">PREMIUM PARTNER</span>
+          <span class="partner-icon"><i class="bi bi-calendar3"></i></span>
+        </div>
+        <div class="partner-body">
+          <div class="partner-name">CalcinhaShop</div>
+          <div class="partner-loc"><i class="bi bi-geo-alt"></i> Lisboa, Avenida da Liberdade</div>
+          <div class="meta-label">Manager</div>
+          <div class="meta-value">Ana Martins</div>
+          <div class="meta-label">ANNUAL VOLUME</div>
+          <div class="volume-value">€245,000</div>
+          <div class="partner-actions">
+            <a href="#" class="btn-encomendas">Encomendas</a>
+            <a href="#" class="btn-mensagem"><i class="bi bi-chat-left-text"></i> Mensagem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Urban Sole -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <div class="partner-card">
+        <div style="position:relative;">
+          <img src="https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&q=80" class="partner-img" alt="Urban Sole">
+          <span class="partner-icon"><i class="bi bi-person-walking"></i></span>
+        </div>
+        <div class="partner-body">
+          <div class="partner-name">Urban Sole</div>
+          <div class="partner-loc"><i class="bi bi-geo-alt"></i> Porto, Rua de Santa Catarina</div>
+          <div class="meta-label">Manager</div>
+          <div class="meta-value">João Santos</div>
+          <div class="meta-label">ANNUAL VOLUME</div>
+          <div class="volume-value">€182,500</div>
+          <div class="partner-actions">
+            <a href="#" class="btn-encomendas">Encomendas</a>
+            <a href="#" class="btn-mensagem"><i class="bi bi-chat-left-text"></i> Mensagem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Classic Kicks -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <div class="partner-card">
+        <div style="position:relative;">
+          <img src="https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=600&q=80" class="partner-img" alt="Classic Kicks">
+          <span class="partner-icon"><i class="bi bi-headphones"></i></span>
+        </div>
+        <div class="partner-body">
+          <div class="partner-name">Classic Kicks</div>
+          <div class="partner-loc"><i class="bi bi-geo-alt"></i> Braga, Centro Histórico</div>
+          <div class="meta-label">Manager</div>
+          <div class="meta-value">Marto Costa</div>
+          <div class="meta-label">ANNUAL VOLUME</div>
+          <div class="volume-value">€94,200</div>
+          <div class="partner-actions">
+            <a href="#" class="btn-encomendas">Encomendas</a>
+            <a href="#" class="btn-mensagem"><i class="bi bi-chat-left-text"></i> Mensagem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Elite Sneakers -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <div class="partner-card">
+        <div style="position:relative;">
+          <img src="https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=600&q=80" class="partner-img" alt="Elite Sneakers">
+          <span class="partner-tag tag-low-stock">LOW STOCK ALERT</span>
+          <span class="partner-icon"><i class="bi bi-star"></i></span>
+        </div>
+        <div class="partner-body">
+          <div class="partner-name">Elite Sneakers</div>
+          <div class="partner-loc"><i class="bi bi-geo-alt"></i> Algarve, Vilamoura Marina</div>
+          <div class="meta-label">Manager</div>
+          <div class="meta-value">Rui Pedro</div>
+          <div class="meta-label">ANNUAL VOLUME</div>
+          <div class="volume-value">€310,000</div>
+          <div class="partner-actions">
+            <a href="#" class="btn-encomendas">Encomendas</a>
+            <a href="#" class="btn-mensagem"><i class="bi bi-chat-left-text"></i> Mensagem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EcoFootwear -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <div class="partner-card">
+        <div style="position:relative;">
+          <img src="https://images.unsplash.com/photo-1568702846914-96b305d2aaeb?w=600&q=80" class="partner-img" alt="EcoFootwear">
+          <span class="partner-icon"><i class="bi bi-recycle"></i></span>
+        </div>
+        <div class="partner-body">
+          <div class="partner-name">EcoFootwear</div>
+          <div class="partner-loc"><i class="bi bi-geo-alt"></i> Coimbra, Baixa</div>
+          <div class="meta-label">Manager</div>
+          <div class="meta-value">Luís Ferreira</div>
+          <div class="meta-label">ANNUAL VOLUME</div>
+          <div class="volume-value">€68,000</div>
+          <div class="partner-actions">
+            <a href="#" class="btn-encomendas">Encomendas</a>
+            <a href="#" class="btn-mensagem"><i class="bi bi-chat-left-text"></i> Mensagem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Add partner -->
+    <div class="col-12 col-sm-6 col-lg-4">
+      <a href="#" class="add-partner-card">
+        <div class="add-icon"><i class="bi bi-plus-lg"></i></div>
+        <div class="add-title">Novo Parceiro</div>
+        <div class="add-sub mt-1">Expanda a nossa distribuição</div>
+      </a>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <nav>
+      <ul class="pagination mb-0">
+        <li class="page-item"><a class="page-link" href="#"><i class="bi bi-chevron-left"></i></a></li>
+        <li class="page-item active"><a class="page-link" href="#">1</a></li>
+        <li class="page-item"><a class="page-link" href="#">2</a></li>
+        <li class="page-item"><a class="page-link" href="#">3</a></li>
+        <li class="page-item"><a class="page-link" href="#"><i class="bi bi-chevron-right"></i></a></li>
+      </ul>
+    </nav>
+    <div class="footer-note">© 2026 FOOTWEAR ATELINE SUPPLY CHAIN MANAGEMENT</div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -1,0 +1,325 @@
+﻿<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard - Footwear Atelier</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --sidebar-bg: #12151e;
+      --sidebar-width: 220px;
+      --nav-active: #1e6ef7;
+      --text-muted-light: #8a93a8;
+    }
+    body { background: #f4f6fb; font-family: 'Segoe UI', sans-serif; }
+
+    /* â”€â”€ Sidebar â”€â”€ */
+    .sidebar {
+      width: var(--sidebar-width);
+      min-height: 100vh;
+      background: var(--sidebar-bg);
+      position: fixed;
+      top: 0; left: 0;
+      display: flex;
+      flex-direction: column;
+      z-index: 100;
+    }
+    .sidebar-logo { padding: 24px 20px 16px; border-bottom: 1px solid #1e2333; }
+    .sidebar-logo .brand { color: #fff; font-weight: 700; font-size: 1rem; letter-spacing: .04em; line-height: 1.2; }
+    .sidebar-logo .sub { color: var(--text-muted-light); font-size: .72rem; }
+    .sidebar-nav { flex: 1; padding: 12px 0; }
+    .nav-item-link {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px;
+      color: var(--text-muted-light);
+      text-decoration: none;
+      font-size: .88rem;
+      border-radius: 0;
+      transition: background .15s, color .15s;
+    }
+    .nav-item-link:hover { background: #1a1f30; color: #fff; }
+    .nav-item-link.active {
+      background: rgba(30,110,247,.18);
+      color: #fff;
+      border-left: 3px solid var(--nav-active);
+    }
+    .nav-item-link i { font-size: 1rem; }
+    .sidebar-bottom { padding: 16px 20px; border-top: 1px solid #1e2333; }
+    .btn-nova-descarga {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--nav-active); color: #fff;
+      border: none; border-radius: 8px;
+      padding: 10px 0; width: 100%;
+      font-size: .85rem; font-weight: 600;
+      cursor: pointer; margin-bottom: 16px;
+      text-decoration: none;
+    }
+    .btn-nova-descarga:hover { background: #1558d6; color: #fff; }
+    .sidebar-footer-link { display: flex; align-items: center; gap: 10px; color: var(--text-muted-light); font-size: .82rem; text-decoration: none; padding: 6px 0; }
+    .sidebar-footer-link:hover { color: #fff; }
+
+    /* â”€â”€ Main content â”€â”€ */
+    .main-content { margin-left: var(--sidebar-width); padding: 36px 36px; }
+
+    /* â”€â”€ Stat cards â”€â”€ */
+    .stat-card { background: #fff; border-radius: 14px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.06); position: relative; overflow: hidden; }
+    .stat-card .label { font-size: .78rem; color: #6c757d; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+    .stat-card .value { font-size: 2.2rem; font-weight: 700; color: #12151e; line-height: 1.1; }
+    .stat-card .sub-info { font-size: .78rem; margin-top: 4px; }
+    .stat-card .ghost-icon { position: absolute; right: -8px; bottom: -10px; font-size: 5rem; opacity: .05; color: #12151e; }
+    .stat-card.alert-card { background: #fff5f5; }
+    .stat-card.alert-card .value { color: #e53e3e; }
+    .stat-card.alert-card .label { color: #e53e3e; }
+    .stat-card.alert-card .ghost-icon { opacity: .07; color: #e53e3e; }
+
+    /* â”€â”€ Chart card â”€â”€ */
+    .chart-card { background: #fff; border-radius: 14px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    .chart-card .chart-title { font-size: 1rem; font-weight: 700; color: #12151e; }
+    .chart-card .chart-sub { font-size: .78rem; color: #6c757d; }
+
+    /* â”€â”€ Toggle pills â”€â”€ */
+    .toggle-pills .btn { font-size: .78rem; padding: 4px 14px; border-radius: 20px; }
+
+    /* â”€â”€ Activity feed â”€â”€ */
+    .activity-card { background: #fff; border-radius: 14px; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    .activity-card .act-title { font-size: 1rem; font-weight: 700; color: #12151e; margin-bottom: 16px; }
+    .act-item { display: flex; gap: 12px; margin-bottom: 16px; }
+    .act-icon { width: 36px; height: 36px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 1rem; }
+    .act-icon.order { background: #e8f0fe; color: #1e6ef7; }
+    .act-icon.msg { background: #e8f0fe; color: #1e6ef7; }
+    .act-icon.ship { background: #e8f5e9; color: #2e7d32; }
+    .act-icon.alert { background: #fff3e0; color: #e65100; }
+    .act-body .act-name { font-size: .85rem; font-weight: 600; color: #12151e; }
+    .act-body .act-sub { font-size: .75rem; color: #6c757d; }
+    .act-body .act-time { font-size: .7rem; color: #adb5bd; margin-top: 2px; }
+    .act-link { font-size: .8rem; color: #1e6ef7; text-decoration: none; font-weight: 500; }
+    .act-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+<!-- â•â•â•â•â•â•â•â• SIDEBAR â•â•â•â•â•â•â•â• -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="brand">FOOTWEAR<br>ATELIER</div>
+    <div class="sub mt-1">Supplier Portal</div>
+  </div>
+  <nav class="sidebar-nav">
+    <a href="dashboard.html" class="nav-item-link active"><i class="bi bi-grid-1x2"></i> Dashboard</a>
+    <a href="inventario.html" class="nav-item-link"><i class="bi bi-archive"></i> Inventário</a>
+    <a href="pedidos.html" class="nav-item-link"><i class="bi bi-cart3"></i> Pedidos</a>
+    <a href="parceiros.html" class="nav-item-link"><i class="bi bi-gem"></i> Parceiros</a>
+    <a href="#" class="nav-item-link"><i class="bi bi-chat-left-text"></i> Mensagens</a>
+  </nav>
+  <div class="sidebar-bottom">
+    <a href="#" class="btn-nova-descarga"><i class="bi bi-plus-lg"></i> Nova Descarga</a>
+    <a href="#" class="sidebar-footer-link"><i class="bi bi-gear"></i> Definições</a>
+    <a href="#" class="sidebar-footer-link"><i class="bi bi-question-circle"></i> Suporte</a>
+  </div>
+</aside>
+
+<!-- â•â•â•â•â•â•â•â• MAIN â•â•â•â•â•â•â•â• -->
+<main class="main-content">
+  <p class="text-uppercase text-muted mb-1" style="font-size:.72rem;letter-spacing:.08em;">PAINEL GERAL</p>
+  <h1 class="fw-bold mb-4" style="font-size:2rem;">Dashboard</h1>
+
+  <!-- Stat cards -->
+  <div class="row g-3 mb-4">
+    <!-- Receita Total -->
+    <div class="col-12 col-md-4">
+      <div class="stat-card">
+        <div class="label"><i class="bi bi-arrow-repeat text-primary"></i> Valor em Stock</div>
+        <div class="value" id="stat-receita">-</div>
+        <div class="sub-info text-success fw-semibold" id="stat-receita-sub"><i class="bi bi-arrow-up-short"></i>A carregar...</div>
+        <i class="bi bi-arrow-repeat ghost-icon"></i>
+      </div>
+    </div>
+    <!-- Encomendas -->
+    <div class="col-12 col-md-4">
+      <div class="stat-card">
+        <div class="label"><i class="bi bi-box-seam text-primary"></i> Pedidos ao Fornecedor</div>
+        <div class="value" id="stat-encomendas">-</div>
+        <div class="sub-info text-muted" id="stat-encomendas-sub">A carregar...</div>
+        <i class="bi bi-box-seam ghost-icon"></i>
+      </div>
+    </div>
+    <!-- Alerta Stock Baixo -->
+    <div class="col-12 col-md-4">
+      <div class="stat-card alert-card">
+        <div class="label"><i class="bi bi-exclamation-triangle"></i> Alerta de Stock Baixo</div>
+        <div class="value" id="stat-stock-baixo">-</div>
+        <div class="sub-info" style="color:#e53e3e;" id="stat-stock-baixo-sub">A carregar...</div>
+        <i class="bi bi-exclamation-triangle ghost-icon"></i>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chart + Activity -->
+  <div class="row g-3">
+    <!-- Bar chart -->
+    <div class="col-12 col-lg-7">
+      <div class="chart-card h-100">
+        <div class="d-flex justify-content-between align-items-start mb-3">
+          <div>
+            <div class="chart-title">Pedidos Semanais</div>
+            <div class="chart-sub">Volume de unidades pedidas por dia</div>
+          </div>
+          <div class="toggle-pills d-flex gap-1">
+            <button class="btn btn-primary btn-sm">Unidades</button>
+          </div>
+        </div>
+        <canvas id="salesChart" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- Activity feed -->
+    <div class="col-12 col-lg-5">
+      <div class="activity-card h-100">
+        <div class="act-title">Atividade Recente</div>
+        <div id="activity-feed">
+          <div class="text-muted" style="font-size:.82rem;">A carregar atividade...</div>
+        </div>
+        <a href="pedidos.html" class="act-link mt-2 d-inline-block">Ver todo o histórico <i class="bi bi-arrow-right"></i></a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  const API_BASE = 'http://localhost:5001';
+  const api = (endpoint, params = '') => `${API_BASE}/api/${endpoint}${params}`;
+
+  let salesChart = null;
+
+  function formatEuro(valor) {
+    return 'EUR ' + Number(valor).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function tempoRelativo(dataHora) {
+    const diff = Math.floor((Date.now() - new Date(dataHora)) / 1000);
+    if (diff < 60) return 'HÁ ' + diff + ' SEG';
+    if (diff < 3600) return 'HÁ ' + Math.floor(diff / 60) + ' MIN';
+    if (diff < 86400) return 'HÁ ' + Math.floor(diff / 3600) + ' H';
+    return 'HÁ ' + Math.floor(diff / 86400) + ' DIAS';
+  }
+
+  function isStockBaixo(produto) {
+    return produto.estado === 'stock_baixo' || produto.estado === 'baixo_stock' || produto.estado === 'esgotado' || Number(produto.stock) <= 5;
+  }
+
+  function renderActivityFeed(pedidos, alertasStock) {
+    const feed = document.getElementById('activity-feed');
+    const items = [];
+
+    alertasStock.forEach(p => {
+      items.push({ tipo: 'alert', titulo: 'Stock crítico', sub: p.nome + (p.tamanho ? ' - Tam. ' + p.tamanho : ''), tempo: null });
+    });
+
+    pedidos.slice(0, 4 - Math.min(alertasStock.length, 2)).forEach(p => {
+      items.push({ tipo: 'order', titulo: 'Pedido #' + p.id, sub: `${p.produto_nome || 'Produto'} - ${p.quantidade || 0} unidade(s)`, tempo: p.criado_em });
+    });
+
+    if (items.length === 0) {
+      feed.innerHTML = '<div class="text-muted" style="font-size:.82rem;">Sem atividade recente.</div>';
+      return;
+    }
+
+    feed.innerHTML = items.map(it => {
+      const iconClass = it.tipo === 'alert' ? 'alert' : 'order';
+      const icon = it.tipo === 'alert' ? 'bi-exclamation-circle' : 'bi-cart3';
+      const tempo = it.tempo ? tempoRelativo(it.tempo) : 'AGORA';
+      return `
+        <div class="act-item">
+          <div class="act-icon ${iconClass}"><i class="bi ${icon}"></i></div>
+          <div class="act-body">
+            <div class="act-name">${it.titulo}</div>
+            <div class="act-sub">${it.sub}</div>
+            <div class="act-time">${tempo}</div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function buildChart(pedidos) {
+    const totaisPorDia = [0,0,0,0,0,0,0];
+    pedidos.forEach(p => {
+      const dia = new Date(p.criado_em).getDay();
+      if (!Number.isNaN(dia)) totaisPorDia[dia] += Number(p.quantidade || 0);
+    });
+
+    const labels = ['DOM','SEG','TER','QUA','QUI','SEX','SAB'];
+    const hoje = new Date().getDay();
+
+    const ctx = document.getElementById('salesChart').getContext('2d');
+    if (salesChart) salesChart.destroy();
+    salesChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          data: totaisPorDia,
+          backgroundColor: labels.map((l, i) => i === hoje ? '#1e6ef7' : '#e2e8f0'),
+          borderRadius: 6,
+          borderSkipped: false,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: c => c.parsed.y + ' unidade(s)' } }
+        },
+        scales: {
+          x: { grid: { display: false }, border: { display: false } },
+          y: { grid: { color: '#f1f3f8' }, border: { display: false } }
+        }
+      }
+    });
+  }
+
+  async function carregarDados() {
+    try {
+      const [resStock, resPedidos] = await Promise.all([
+        fetch(api('stock')),
+        fetch(api('pedidos-fornecedor'))
+      ]);
+
+      if (!resStock.ok || !resPedidos.ok) throw new Error('API indisponível');
+
+      const stock = await resStock.json();
+      const pedidos = await resPedidos.json();
+
+      const valorStock = stock.reduce((s, p) => s + Number(p.preco || 0) * Number(p.stock || 0), 0);
+      const pendentes = pedidos.filter(p => p.estado === 'pendente').length;
+      const stockBaixo = stock.filter(isStockBaixo);
+      const esgotados = stock.filter(p => p.estado === 'esgotado' || Number(p.stock) === 0);
+
+      document.getElementById('stat-receita').textContent = formatEuro(valorStock);
+      document.getElementById('stat-receita-sub').innerHTML = `<i class="bi bi-box"></i> ${stock.length} produto(s) em catálogo`;
+      document.getElementById('stat-encomendas').textContent = pedidos.length;
+      document.getElementById('stat-encomendas-sub').textContent = pendentes + ' pedido(s) pendente(s)';
+      document.getElementById('stat-stock-baixo').textContent = String(stockBaixo.length).padStart(2, '0');
+      document.getElementById('stat-stock-baixo-sub').textContent = esgotados.length + ' produto(s) esgotado(s)';
+
+      renderActivityFeed(pedidos, stockBaixo.slice(0, 2));
+      buildChart(pedidos);
+
+    } catch (err) {
+      console.error('Erro ao carregar dados:', err);
+      document.getElementById('stat-receita').textContent = 'Erro';
+      document.getElementById('stat-encomendas').textContent = 'Erro';
+      document.getElementById('stat-stock-baixo').textContent = 'Erro';
+    }
+  }
+
+  carregarDados();
+  setInterval(carregarDados, 30000);
+</script>
+</body>
+</html>
+
