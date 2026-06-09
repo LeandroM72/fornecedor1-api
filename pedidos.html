@@ -531,10 +531,34 @@
     if (novoEstado === 'enviado') {
       const ok = confirm('Marcar este pedido como enviado? O teu stock desce e o stock da CalcinhaShop sobe.');
       if (!ok) return;
+      await enviarStockPedido(pedidoId, btn);
+      return;
     }
 
     await atualizarEstadoPedido(pedidoId, novoEstado, btn);
   });
+
+  async function enviarStockPedido(pedidoId, btn) {
+    const textoOriginal = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'A enviar...';
+
+    try {
+      const res = await fetch(`${PEDIDOS_FORNECEDOR_URL}/${pedidoId}/enviar-stock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.erro || 'Erro ao enviar stock');
+      await carregarPedidosFornecedor();
+    } catch (err) {
+      console.error(err);
+      alert(err.message || 'Não foi possível enviar o stock. Tenta novamente.');
+      btn.disabled = false;
+      btn.textContent = textoOriginal;
+    }
+  }
 
   async function atualizarEstadoPedido(pedidoId, estado, btn) {
     const textoOriginal = btn.textContent;

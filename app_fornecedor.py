@@ -21,7 +21,7 @@ CORS(app, origins="*", allow_headers=["Content-Type", "Authorization", "X-API-Ke
 def after_request(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-API-Key, ngrok-skip-browser-warning"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     return response
 
 @app.errorhandler(Exception)
@@ -498,18 +498,11 @@ def criar_pedido():
         itens_detalhes = []
 
         for pid, qty in itens_por_produto.items():
-            cursor.execute("SELECT * FROM produtos WHERE id = %s FOR UPDATE", (pid,))
+            cursor.execute("SELECT * FROM produtos WHERE id = %s", (pid,))
             produto = cursor.fetchone()
             if not produto:
                 db.rollback()
                 return jsonify({'erro': f'Produto ID {pid} não existe'}), 404
-            if produto['stock'] < qty:
-                db.rollback()
-                return jsonify({
-                    'erro': f'Stock insuficiente para "{produto["nome"]}"',
-                    'stock_disponivel': produto['stock'],
-                    'quantidade_pedida': qty
-                }), 409
             preco = float(produto['preco'])
             total += preco * qty
             itens_detalhes.append({
@@ -519,14 +512,8 @@ def criar_pedido():
                 'quantidade': qty,
                 'subtotal': preco * qty,
                 'stock_antes': produto['stock'],
-                'stock_depois': produto['stock'] - qty,
+                'stock_depois': produto['stock'],
             })
-
-        for item in itens_detalhes:
-            cursor.execute(
-                "UPDATE produtos SET stock = stock - %s WHERE id = %s",
-                (item['quantidade'], item['produto_id'])
-            )
 
         cursor.execute(
             "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (%s,%s,%s,'pendente',%s)",
@@ -551,21 +538,12 @@ def criar_pedido():
         }
         socketio.emit('novo_pedido', notificacao)
 
-        for item in itens_detalhes:
-            if item['stock_depois'] <= 10:
-                socketio.emit('alerta_stock', {
-                    'produto_id': item['produto_id'],
-                    'nome': item['nome'],
-                    'stock_restante': item['stock_depois'],
-                    'urgente': item['stock_depois'] <= 3
-                })
-
         return jsonify({
             'sucesso': True,
             'pedido_id': pedido_id,
             'total': total,
             'itens': itens_detalhes,
-            'mensagem': f'Pedido #{pedido_id} registado com sucesso!'
+            'mensagem': f'Pedido #{pedido_id} registado como pendente. O stock so baixa ao enviar.'
         }), 201
 
     except Exception as e:
@@ -704,7 +682,6 @@ MAPEAMENTO_SKUS = {}
 
 QUANTIDADE_RESTOCK = int(os.getenv('QUANTIDADE_RESTOCK', '20'))
 ENABLE_AUTO_RESTOCK = os.getenv('ENABLE_AUTO_RESTOCK', 'false').lower() == 'true'
-STOCK_INICIAL_PRODUTO_RAILWAY = int(os.getenv('STOCK_INICIAL_PRODUTO_RAILWAY', '500'))
 
 
 def loja_request(path, method='GET', body=None):
@@ -785,7 +762,7 @@ def sincronizar_produtos_dos_pedidos(pedidos):
             preco = float(pedido.get('produto_preco') or 0)
             cursor.execute(
                 "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (%s,%s,%s,%s,%s,%s)",
-                (nome, sku, None, None, STOCK_INICIAL_PRODUTO_RAILWAY, preco)
+                (nome, sku, None, None, 0, preco)
             )
 
         db.commit()
@@ -810,44 +787,73 @@ def pedidos_do_fornecedor_atual(pedidos):
 def get_pedidos_fornecedor_railway():
     try:
         pedidos = pedidos_do_fornecedor_atual(loja_request('/api/pedidos-fornecedor'))
-        sincronizar_produtos_dos_pedidos(pedidos)
         return jsonify(pedidos)
     except Exception as e:
         return jsonify({'erro': str(e)}), 502
 
 
-@app.route('/api/pedidos-fornecedor/<int:pedido_id>', methods=['PUT'])
+def buscar_pedido_loja_do_fornecedor(pedido_id):
+    pedidos = pedidos_do_fornecedor_atual(loja_request('/api/pedidos-fornecedor'))
+    return next((p for p in pedidos if int(p.get('id', 0)) == pedido_id), None)
+
+
+def payload_envio_loja(pedido_loja, produto, quantidade, stock_atual):
+    sku = pedido_loja.get('sku') or produto.get('sku')
+    return {
+        'estado': 'enviado',
+        'status': 'enviado',
+        'fornecedor_key': FORNECEDOR_KEY,
+        'fornecedor_nome': FORNECEDOR_NOME,
+        'sku': sku,
+        'quantidade': quantidade,
+        'quantidade_enviada': quantidade,
+        'stock_reposto': 1,
+        'fornecedor_produto_id': produto['id'],
+        'stock_fornecedor_atual': stock_atual,
+    }
+
+
+@app.route('/api/pedidos-fornecedor/<int:pedido_id>', methods=['PUT', 'PATCH'])
 def atualizar_pedido_fornecedor_railway(pedido_id):
     data = request.get_json() or {}
     estado = data.get('estado')
     if not estado:
         return jsonify({'erro': 'Campo obrigatorio: estado'}), 400
 
-    if estado != 'enviado':
-        try:
-            atualizado = loja_request(
-                f'/api/pedidos-fornecedor/{pedido_id}',
-                method='PUT',
-                body={'estado': estado},
-            )
-            return jsonify(atualizado)
-        except Exception as e:
-            return jsonify({'erro': str(e)}), 502
+    if estado == 'enviado':
+        return enviar_stock_pedido_fornecedor_railway(pedido_id)
 
     try:
-        pedidos = pedidos_do_fornecedor_atual(loja_request('/api/pedidos-fornecedor'))
-        pedido_loja = next((p for p in pedidos if int(p.get('id', 0)) == pedido_id), None)
+        pedido_loja = buscar_pedido_loja_do_fornecedor(pedido_id)
         if not pedido_loja:
             return jsonify({'erro': f'Pedido da loja nao encontrado para {FORNECEDOR_KEY}'}), 404
-        if pedido_loja.get('estado') == 'enviado':
-            return jsonify(pedido_loja)
+        atualizado = loja_request(
+            f'/api/pedidos-fornecedor/{pedido_id}',
+            method='PATCH',
+            body={
+                'estado': estado,
+                'status': estado,
+                'fornecedor_key': FORNECEDOR_KEY,
+                'fornecedor_nome': FORNECEDOR_NOME,
+            },
+        )
+        return jsonify(atualizado)
+    except Exception as e:
+        return jsonify({'erro': str(e)}), 502
+
+
+@app.route('/api/pedidos-fornecedor/<int:pedido_id>/enviar-stock', methods=['POST'])
+def enviar_stock_pedido_fornecedor_railway(pedido_id):
+    try:
+        pedido_loja = buscar_pedido_loja_do_fornecedor(pedido_id)
+        if not pedido_loja:
+            return jsonify({'erro': f'Pedido da loja nao encontrado para {FORNECEDOR_KEY}'}), 404
 
         quantidade = int(pedido_loja.get('quantidade') or 0)
         if quantidade <= 0:
             return jsonify({'erro': 'Pedido sem quantidade valida'}), 400
 
-        sincronizar_produtos_dos_pedidos([pedido_loja])
-
+        referencia_local = f"LOJA-{FORNECEDOR_KEY}-{pedido_id}"
         db = get_db()
         cursor = db.cursor(dictionary=True)
         try:
@@ -855,42 +861,61 @@ def atualizar_pedido_fornecedor_railway(pedido_id):
             if not produto:
                 db.rollback()
                 return jsonify({'erro': f'Produto nao encontrado no fornecedor para SKU {pedido_loja.get("sku")}'}), 404
-            if int(produto['stock']) < quantidade:
-                db.rollback()
-                return jsonify({
-                    'erro': f'Stock insuficiente no fornecedor para "{produto["nome"]}"',
-                    'stock_disponivel': int(produto['stock']),
-                    'quantidade_pedida': quantidade,
-                }), 409
 
-            cursor.execute(
-                "UPDATE produtos SET stock = stock - %s WHERE id = %s",
-                (quantidade, produto['id'])
-            )
+            cursor.execute("SELECT id FROM pedidos WHERE referencia_externa = %s", (referencia_local,))
+            ja_enviado = cursor.fetchone()
+            if ja_enviado:
+                stock_atual = int(produto['stock'])
+            else:
+                if int(produto['stock']) < quantidade:
+                    db.rollback()
+                    return jsonify({
+                        'erro': f'Stock insuficiente no fornecedor para "{produto["nome"]}"',
+                        'stock_disponivel': int(produto['stock']),
+                        'quantidade_pedida': quantidade,
+                    }), 409
 
+                stock_atual = int(produto['stock']) - quantidade
+                cursor.execute(
+                    "UPDATE produtos SET stock = stock - %s WHERE id = %s",
+                    (quantidade, produto['id'])
+                )
+                cursor.execute(
+                    "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (%s,%s,%s,'enviado',%s)",
+                    (1, referencia_local, round(float(produto['preco']) * quantidade, 2), datetime.now())
+                )
+                pedido_local_id = cursor.lastrowid
+                cursor.execute(
+                    "INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario) VALUES (%s,%s,%s,%s)",
+                    (pedido_local_id, produto['id'], quantidade, float(produto['preco']))
+                )
+                db.commit()
+
+            payload = payload_envio_loja(pedido_loja, produto, quantidade, stock_atual)
             atualizado_loja = loja_request(
                 f'/api/pedidos-fornecedor/{pedido_id}',
-                method='PUT',
-                body={
-                    'estado': 'enviado',
-                    'fornecedor_produto_id': produto['id'],
-                },
+                method='PATCH',
+                body=payload,
             )
-            db.commit()
 
             socketio.emit('pedido_enviado', {
                 'pedido_id': pedido_id,
                 'produto_id': produto['id'],
-                'stock_fornecedor': int(produto['stock']) - quantidade,
+                'stock_fornecedor': stock_atual,
             })
-            return jsonify(atualizado_loja)
+            return jsonify({
+                'sucesso': True,
+                'pedido_id': pedido_id,
+                'pedido_ja_descontado': bool(ja_enviado),
+                'payload_loja': payload,
+                'loja': atualizado_loja,
+            })
         except Exception:
             db.rollback()
             raise
         finally:
             cursor.close()
             db.close()
-
     except Exception as e:
         return jsonify({'erro': str(e)}), 502
 
