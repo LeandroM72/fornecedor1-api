@@ -467,6 +467,12 @@ def criar_pedido():
     if not data or not data.get('parceiro_id') or not data.get('itens'):
         return jsonify({'erro': 'Campos obrigatórios: parceiro_id, itens'}), 400
 
+    fornecedor_key_pedido = str((data or {}).get('fornecedor_key') or '').strip()
+    if fornecedor_key_pedido and fornecedor_key_pedido != FORNECEDOR_KEY:
+        return jsonify({
+            'erro': f'Pedido pertence a {fornecedor_key_pedido}, este backend aceita apenas {FORNECEDOR_KEY}'
+        }), 403
+
     itens_por_produto = defaultdict(int)
     for item in data['itens']:
         pid = item.get('produto_id')
