@@ -680,6 +680,8 @@ def on_disconnect():
 
 LOJA_URL = os.getenv('LOJA_URL', 'https://trabalho-isi-production.up.railway.app').rstrip('/')
 LOJA_API_KEY = os.getenv('LOJA_API_KEY', 'CalcinhaShop2026').strip()
+FORNECEDOR_KEY = os.getenv('FORNECEDOR_KEY', 'fornecedor1').strip()
+FORNECEDOR_NOME = os.getenv('FORNECEDOR_NOME', 'Fornecedor 1').strip()
 
 # Mapeamento: nome do produto na loja → SKU do fornecedor
 MAPEAMENTO_PRODUTOS = {
@@ -789,10 +791,19 @@ def sincronizar_produtos_dos_pedidos(pedidos):
         db.close()
 
 
+def pedidos_do_fornecedor_atual(pedidos):
+    if not FORNECEDOR_KEY:
+        return pedidos or []
+    return [
+        pedido for pedido in (pedidos or [])
+        if str(pedido.get('fornecedor_key') or '').strip() == FORNECEDOR_KEY
+    ]
+
+
 @app.route('/api/pedidos-fornecedor', methods=['GET'])
 def get_pedidos_fornecedor_railway():
     try:
-        pedidos = loja_request('/api/pedidos-fornecedor')
+        pedidos = pedidos_do_fornecedor_atual(loja_request('/api/pedidos-fornecedor'))
         sincronizar_produtos_dos_pedidos(pedidos)
         return jsonify(pedidos)
     except Exception as e:
@@ -818,10 +829,10 @@ def atualizar_pedido_fornecedor_railway(pedido_id):
             return jsonify({'erro': str(e)}), 502
 
     try:
-        pedidos = loja_request('/api/pedidos-fornecedor') or []
+        pedidos = pedidos_do_fornecedor_atual(loja_request('/api/pedidos-fornecedor'))
         pedido_loja = next((p for p in pedidos if int(p.get('id', 0)) == pedido_id), None)
         if not pedido_loja:
-            return jsonify({'erro': 'Pedido da loja nao encontrado'}), 404
+            return jsonify({'erro': f'Pedido da loja nao encontrado para {FORNECEDOR_KEY}'}), 404
         if pedido_loja.get('estado') == 'enviado':
             return jsonify(pedido_loja)
 
