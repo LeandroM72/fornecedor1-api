@@ -450,8 +450,8 @@ def criar_pedido():
         "parceiro_id": 1,
         "referencia_externa": "CS-REQ-001",
         "itens": [
-            {"produto_id": 1, "quantidade": 20},
-            {"produto_id": 4, "quantidade": 10}
+            {"sku": "AD-FM-WHT", "quantidade": 20},
+            {"produto_id": 4, "sku": "NB-550-GRN", "quantidade": 10}
         ]
     }
     """
@@ -473,12 +473,31 @@ def criar_pedido():
             'erro': f'Pedido pertence a {fornecedor_key_pedido}, este backend aceita apenas {FORNECEDOR_KEY}'
         }), 403
 
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+
+    for item in data['itens']:
+        sku = str(item.get('sku') or '').strip()
+        if not sku:
+            continue
+
+        cursor.execute("SELECT id FROM produtos WHERE sku = %s", (sku,))
+        produto = cursor.fetchone()
+        if not produto and sku in MAPEAMENTO_SKUS:
+            cursor.execute("SELECT id FROM produtos WHERE sku = %s", (MAPEAMENTO_SKUS[sku],))
+            produto = cursor.fetchone()
+
+        if not produto:
+            return jsonify({'erro': f'Produto SKU {sku} não existe no fornecedor'}), 404
+
+        item['produto_id'] = produto['id']
+
     itens_por_produto = defaultdict(int)
     for item in data['itens']:
         pid = item.get('produto_id')
         qty = item.get('quantidade')
         if not isinstance(pid, int) or not isinstance(qty, int) or qty <= 0:
-            return jsonify({'erro': 'Item inválido. Use produto_id (int) e quantidade (int > 0)'}), 400
+            return jsonify({'erro': 'Item inválido. Use sku ou produto_id, e quantidade (int > 0)'}), 400
         itens_por_produto[pid] += qty
 
     db = get_db()
