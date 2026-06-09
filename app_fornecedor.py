@@ -1,7 +1,7 @@
 from flask import Flask, request, jsonify
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
-import mysql.connector
+import sqlite3
 from datetime import datetime
 import json
 import os
@@ -31,33 +31,9 @@ def handle_unexpected_error(error):
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # ── CONFIGURAÇÃO DA BASE DE DADOS ──
-def env_first(*names, default=None):
-    for name in names:
-        value = os.getenv(name)
-        if value:
-            return value
-    return default
+DB_TYPE    = os.getenv('DB_TYPE', 'sqlite').lower()
+SQLITE_PATH = os.getenv('SQLITE_PATH', '/app/data/fornecedor.sqlite')
 
-def build_db_config():
-    mysql_url = env_first('MYSQL_URL', 'DATABASE_URL')
-    if mysql_url:
-        parsed = urlparse(mysql_url)
-        return {
-            'host': parsed.hostname,
-            'port': parsed.port or 3306,
-            'user': parsed.username,
-            'password': parsed.password,
-            'database': parsed.path.lstrip('/'),
-        }
-    return {
-        'host':     env_first('DB_HOST',     'MYSQLHOST',     default='localhost'),
-        'port':     int(env_first('DB_PORT', 'MYSQLPORT',     default='3306')),
-        'user':     env_first('DB_USER',     'MYSQLUSER',     default='root'),
-        'password': env_first('DB_PASSWORD', 'MYSQLPASSWORD', default=''),
-        'database': env_first('DB_NAME',     'MYSQLDATABASE', default='footwear_atelier'),
-    }
-
-DB_CONFIG = build_db_config()
 INTEGRATION_API_KEY = os.getenv('INTEGRATION_API_KEY', '').strip()
 SCHEMA_READY = False
 
@@ -93,6 +69,11 @@ SAMPLE_PARCEIROS = [
 ]
 
 
+def dict_factory(cursor, row):
+    """Make sqlite3 rows behave like dicts (replaces dictionary=True cursor)."""
+    return {col[0]: row[idx] for idx, col in enumerate(cursor.description)}
+
+
 def ensure_database_schema(db):
     global SCHEMA_READY
     if SCHEMA_READY:
@@ -102,57 +83,55 @@ def ensure_database_schema(db):
     try:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS produtos (
-                id            INT AUTO_INCREMENT PRIMARY KEY,
-                nome          VARCHAR(150)   NOT NULL,
-                sku           VARCHAR(50)    NOT NULL UNIQUE,
-                marca         VARCHAR(80),
-                tamanho       INT,
-                stock         INT            NOT NULL DEFAULT 0,
-                preco         DECIMAL(10,2)  NOT NULL,
-                estado        ENUM('disponivel','stock_baixo','esgotado')
-                                GENERATED ALWAYS AS (
-                                    CASE
-                                        WHEN stock = 0     THEN 'esgotado'
-                                        WHEN stock <= 10   THEN 'stock_baixo'
-                                        ELSE 'disponivel'
-                                    END
-                                ) STORED
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome     TEXT    NOT NULL,
+                sku      TEXT    NOT NULL UNIQUE,
+                marca    TEXT,
+                tamanho  INTEGER,
+                stock    INTEGER NOT NULL DEFAULT 0,
+                preco    REAL    NOT NULL,
+                estado   TEXT    GENERATED ALWAYS AS (
+                             CASE
+                                 WHEN stock = 0   THEN 'esgotado'
+                                 WHEN stock <= 10 THEN 'stock_baixo'
+                                 ELSE 'disponivel'
+                             END
+                         ) STORED
             )
         """)
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS parceiros (
-                id            INT AUTO_INCREMENT PRIMARY KEY,
-                nome          VARCHAR(100)   NOT NULL,
-                localizacao   VARCHAR(200),
-                manager       VARCHAR(100),
-                volume_anual  DECIMAL(12,2)  NOT NULL DEFAULT 0.00,
-                tipo          ENUM('normal','premium') NOT NULL DEFAULT 'normal',
-                ativo         TINYINT(1)     NOT NULL DEFAULT 1,
-                criado_em     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome         TEXT    NOT NULL,
+                localizacao  TEXT,
+                manager      TEXT,
+                volume_anual REAL    NOT NULL DEFAULT 0.0,
+                tipo         TEXT    NOT NULL DEFAULT 'normal',
+                ativo        INTEGER NOT NULL DEFAULT 1,
+                criado_em    TEXT    NOT NULL DEFAULT (datetime('now'))
             )
         """)
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS pedidos (
-                id                  INT AUTO_INCREMENT PRIMARY KEY,
-                parceiro_id         INT,
-                referencia_externa  VARCHAR(120) UNIQUE,
-                total               DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-                estado              ENUM('pendente','em_processamento','enviado','cancelado')
-                                        NOT NULL DEFAULT 'pendente',
-                criado_em           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                parceiro_id        INTEGER,
+                referencia_externa TEXT UNIQUE,
+                total              REAL    NOT NULL DEFAULT 0.0,
+                estado             TEXT    NOT NULL DEFAULT 'pendente',
+                criado_em          TEXT    NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (parceiro_id) REFERENCES parceiros(id) ON DELETE SET NULL
             )
         """)
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS pedido_itens (
-                id              INT AUTO_INCREMENT PRIMARY KEY,
-                pedido_id       INT           NOT NULL,
-                produto_id      INT           NOT NULL,
-                quantidade      INT           NOT NULL DEFAULT 1,
-                preco_unitario  DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                pedido_id      INTEGER NOT NULL,
+                produto_id     INTEGER NOT NULL,
+                quantidade     INTEGER NOT NULL DEFAULT 1,
+                preco_unitario REAL    NOT NULL DEFAULT 0.0,
                 FOREIGN KEY (pedido_id)  REFERENCES pedidos(id)  ON DELETE CASCADE,
                 FOREIGN KEY (produto_id) REFERENCES produtos(id) ON DELETE CASCADE
             )
@@ -161,27 +140,27 @@ def ensure_database_schema(db):
         cursor.execute("SELECT COUNT(*) FROM produtos")
         if cursor.fetchone()[0] == 0:
             cursor.executemany(
-                "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (%s,%s,%s,%s,%s,%s)",
+                "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (?,?,?,?,?,?)",
                 SAMPLE_PRODUCTS
             )
         else:
             for sku_antigo, sku_novo in SKU_RENAMES.items():
-                cursor.execute("SELECT id FROM produtos WHERE sku = %s", (sku_novo,))
+                cursor.execute("SELECT id FROM produtos WHERE sku = ?", (sku_novo,))
                 if cursor.fetchone() is None:
-                    cursor.execute("UPDATE produtos SET sku = %s WHERE sku = %s", (sku_novo, sku_antigo))
+                    cursor.execute("UPDATE produtos SET sku = ? WHERE sku = ?", (sku_novo, sku_antigo))
 
             for produto in SAMPLE_PRODUCTS:
-                cursor.execute("SELECT id FROM produtos WHERE sku = %s", (produto[1],))
+                cursor.execute("SELECT id FROM produtos WHERE sku = ?", (produto[1],))
                 if cursor.fetchone() is None:
                     cursor.execute(
-                        "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (%s,%s,%s,%s,%s,%s)",
+                        "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (?,?,?,?,?,?)",
                         produto
                     )
 
         cursor.execute("SELECT COUNT(*) FROM parceiros")
         if cursor.fetchone()[0] == 0:
             cursor.executemany(
-                "INSERT INTO parceiros (nome, localizacao, manager, volume_anual, tipo) VALUES (%s,%s,%s,%s,%s)",
+                "INSERT INTO parceiros (nome, localizacao, manager, volume_anual, tipo) VALUES (?,?,?,?,?)",
                 SAMPLE_PARCEIROS
             )
 
@@ -195,7 +174,11 @@ def ensure_database_schema(db):
 
 
 def get_db():
-    db = mysql.connector.connect(**DB_CONFIG)
+    os.makedirs(os.path.dirname(SQLITE_PATH), exist_ok=True)
+    db = sqlite3.connect(SQLITE_PATH, check_same_thread=False)
+    db.row_factory = dict_factory
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA foreign_keys=ON")
     ensure_database_schema(db)
     return db
 
@@ -217,14 +200,14 @@ def health_check():
 def get_stock():
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         filtros = []
         params  = []
         if request.args.get('marca'):
-            filtros.append("marca = %s")
+            filtros.append("marca = ?")
             params.append(request.args['marca'])
         if request.args.get('estado'):
-            filtros.append("estado = %s")
+            filtros.append("estado = ?")
             params.append(request.args['estado'])
         where = ("WHERE " + " AND ".join(filtros)) if filtros else ""
         cursor.execute(f"SELECT * FROM produtos {where} ORDER BY nome, tamanho", params)
@@ -239,8 +222,8 @@ def get_stock():
 def get_produto(produto_id):
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
-        cursor.execute("SELECT * FROM produtos WHERE id = %s", (produto_id,))
+        cursor = db.cursor()
+        cursor.execute("SELECT * FROM produtos WHERE id = ?", (produto_id,))
         produto = cursor.fetchone()
         cursor.close(); db.close()
         if not produto:
@@ -259,14 +242,14 @@ def criar_produto():
             return jsonify({'erro': f'Campo obrigatório em falta: {campo}'}), 400
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         cursor.execute(
-            "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (%s,%s,%s,%s,%s,%s)",
+            "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (?,?,?,?,?,?)",
             (data['nome'], data['sku'], data.get('marca'), data.get('tamanho'),
              int(data.get('stock', 0)), float(data['preco']))
         )
         db.commit()
-        cursor.execute("SELECT * FROM produtos WHERE id = %s", (cursor.lastrowid,))
+        cursor.execute("SELECT * FROM produtos WHERE id = ?", (cursor.lastrowid,))
         novo = cursor.fetchone()
         cursor.close(); db.close()
         return jsonify(novo), 201
@@ -283,17 +266,17 @@ def atualizar_produto(produto_id):
         return jsonify({'erro': 'Nenhum campo para atualizar'}), 400
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
-        set_clause = ", ".join(f"{k} = %s" for k in updates)
+        cursor = db.cursor()
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
         cursor.execute(
-            f"UPDATE produtos SET {set_clause} WHERE id = %s",
+            f"UPDATE produtos SET {set_clause} WHERE id = ?",
             list(updates.values()) + [produto_id]
         )
         db.commit()
 
         stock_novo = updates.get('stock')
         if stock_novo is not None and int(stock_novo) <= 10:
-            cursor.execute("SELECT nome FROM produtos WHERE id = %s", (produto_id,))
+            cursor.execute("SELECT nome FROM produtos WHERE id = ?", (produto_id,))
             prod = cursor.fetchone()
             socketio.emit('alerta_stock', {
                 'produto_id': produto_id,
@@ -302,7 +285,7 @@ def atualizar_produto(produto_id):
                 'urgente': int(stock_novo) <= 2
             })
 
-        cursor.execute("SELECT * FROM produtos WHERE id = %s", (produto_id,))
+        cursor.execute("SELECT * FROM produtos WHERE id = ?", (produto_id,))
         atualizado = cursor.fetchone()
         cursor.close(); db.close()
         if not atualizado:
@@ -317,7 +300,7 @@ def eliminar_produto(produto_id):
     try:
         db = get_db()
         cursor = db.cursor()
-        cursor.execute("DELETE FROM produtos WHERE id = %s", (produto_id,))
+        cursor.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
         db.commit()
         afetados = cursor.rowcount
         cursor.close(); db.close()
@@ -336,7 +319,7 @@ def eliminar_produto(produto_id):
 def get_parceiros():
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         cursor.execute("SELECT * FROM parceiros WHERE ativo = 1 ORDER BY nome")
         parceiros = cursor.fetchall()
         cursor.close(); db.close()
@@ -349,8 +332,8 @@ def get_parceiros():
 def get_parceiro(parceiro_id):
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
-        cursor.execute("SELECT * FROM parceiros WHERE id = %s", (parceiro_id,))
+        cursor = db.cursor()
+        cursor.execute("SELECT * FROM parceiros WHERE id = ?", (parceiro_id,))
         p = cursor.fetchone()
         cursor.close(); db.close()
         if not p:
@@ -367,14 +350,14 @@ def criar_parceiro():
         return jsonify({'erro': 'Campo obrigatório em falta: nome'}), 400
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         cursor.execute(
-            "INSERT INTO parceiros (nome, localizacao, manager, volume_anual, tipo) VALUES (%s,%s,%s,%s,%s)",
+            "INSERT INTO parceiros (nome, localizacao, manager, volume_anual, tipo) VALUES (?,?,?,?,?)",
             (data['nome'], data.get('localizacao'), data.get('manager'),
              float(data.get('volume_anual', 0)), data.get('tipo', 'normal'))
         )
         db.commit()
-        cursor.execute("SELECT * FROM parceiros WHERE id = %s", (cursor.lastrowid,))
+        cursor.execute("SELECT * FROM parceiros WHERE id = ?", (cursor.lastrowid,))
         novo = cursor.fetchone()
         cursor.close(); db.close()
         return jsonify(novo), 201
@@ -390,9 +373,9 @@ def criar_parceiro():
 def get_pedidos():
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         filtro_estado = request.args.get('estado')
-        where  = "WHERE p.estado = %s" if filtro_estado else ""
+        where  = "WHERE p.estado = ?" if filtro_estado else ""
         params = [filtro_estado] if filtro_estado else []
         cursor.execute(f"""
             SELECT p.*, par.nome AS parceiro_nome, par.localizacao AS parceiro_local,
@@ -416,12 +399,12 @@ def get_pedidos():
 def get_pedido(pedido_id):
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         cursor.execute("""
             SELECT p.*, par.nome AS parceiro_nome
             FROM pedidos p
             LEFT JOIN parceiros par ON par.id = p.parceiro_id
-            WHERE p.id = %s
+            WHERE p.id = ?
         """, (pedido_id,))
         pedido = cursor.fetchone()
         if not pedido:
@@ -431,7 +414,7 @@ def get_pedido(pedido_id):
             SELECT pi.*, pr.nome AS produto_nome, pr.sku
             FROM pedido_itens pi
             JOIN produtos pr ON pr.id = pi.produto_id
-            WHERE pi.pedido_id = %s
+            WHERE pi.pedido_id = ?
         """, (pedido_id,))
         pedido['itens'] = cursor.fetchall()
         cursor.close(); db.close()
@@ -476,11 +459,11 @@ def criar_pedido():
         itens_por_produto[pid] += qty
 
     db = get_db()
-    cursor = db.cursor(dictionary=True)
+    cursor = db.cursor()
 
     try:
         if ref_externa:
-            cursor.execute("SELECT id FROM pedidos WHERE referencia_externa = %s", (ref_externa,))
+            cursor.execute("SELECT id FROM pedidos WHERE referencia_externa = ?", (ref_externa,))
             existente = cursor.fetchone()
             if existente:
                 return jsonify({
@@ -492,7 +475,7 @@ def criar_pedido():
         itens_detalhes = []
 
         for pid, qty in itens_por_produto.items():
-            cursor.execute("SELECT * FROM produtos WHERE id = %s FOR UPDATE", (pid,))
+            cursor.execute("SELECT * FROM produtos WHERE id = ?", (pid,))
             produto = cursor.fetchone()
             if not produto:
                 db.rollback()
@@ -518,19 +501,19 @@ def criar_pedido():
 
         for item in itens_detalhes:
             cursor.execute(
-                "UPDATE produtos SET stock = stock - %s WHERE id = %s",
+                "UPDATE produtos SET stock = stock - ? WHERE id = ?",
                 (item['quantidade'], item['produto_id'])
             )
 
         cursor.execute(
-            "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (%s,%s,%s,'pendente',%s)",
+            "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (?,?,?,'pendente',?)",
             (data['parceiro_id'], ref_externa or None, round(total, 2), datetime.now())
         )
         pedido_id = cursor.lastrowid
 
         for item in itens_detalhes:
             cursor.execute(
-                "INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario) VALUES (%s,%s,%s,%s)",
+                "INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario) VALUES (?,?,?,?)",
                 (pedido_id, item['produto_id'], item['quantidade'], item['preco_unitario'])
             )
 
@@ -579,10 +562,10 @@ def atualizar_pedido(pedido_id):
         return jsonify({'erro': 'Nenhum campo para atualizar'}), 400
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
-        set_clause = ", ".join(f"{k} = %s" for k in updates)
+        cursor = db.cursor()
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
         cursor.execute(
-            f"UPDATE pedidos SET {set_clause} WHERE id = %s",
+            f"UPDATE pedidos SET {set_clause} WHERE id = ?",
             list(updates.values()) + [pedido_id]
         )
         db.commit()
@@ -593,7 +576,7 @@ def atualizar_pedido(pedido_id):
         cursor.execute("""
             SELECT p.*, par.nome AS parceiro_nome
             FROM pedidos p LEFT JOIN parceiros par ON par.id = p.parceiro_id
-            WHERE p.id = %s
+            WHERE p.id = ?
         """, (pedido_id,))
         atualizado = cursor.fetchone()
         cursor.close(); db.close()
@@ -612,7 +595,7 @@ def atualizar_pedido(pedido_id):
 def dashboard():
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
 
         cursor.execute("""
             SELECT COUNT(*) AS total_skus, SUM(stock) AS total_unidades,
@@ -732,7 +715,7 @@ def loja_request(path, method='GET', body=None):
 def encontrar_produto_fornecedor(cursor, pedido_loja):
     fornecedor_produto_id = pedido_loja.get('fornecedor_produto_id')
     if fornecedor_produto_id:
-        cursor.execute("SELECT * FROM produtos WHERE id = %s FOR UPDATE", (fornecedor_produto_id,))
+        cursor.execute("SELECT * FROM produtos WHERE id = ?", (fornecedor_produto_id,))
         produto = cursor.fetchone()
         if produto:
             return produto
@@ -749,7 +732,7 @@ def encontrar_produto_fornecedor(cursor, pedido_loja):
         skus_possiveis.append(MAPEAMENTO_PRODUTOS[nome])
 
     for sku in dict.fromkeys(skus_possiveis):
-        cursor.execute("SELECT * FROM produtos WHERE sku = %s FOR UPDATE", (sku,))
+        cursor.execute("SELECT * FROM produtos WHERE sku = ?", (sku,))
         produto = cursor.fetchone()
         if produto:
             return produto
@@ -762,7 +745,7 @@ def sincronizar_produtos_dos_pedidos(pedidos):
         return
 
     db = get_db()
-    cursor = db.cursor(dictionary=True)
+    cursor = db.cursor()
     try:
         for pedido in pedidos:
             sku = (pedido.get('sku') or '').strip()
@@ -770,13 +753,13 @@ def sincronizar_produtos_dos_pedidos(pedidos):
             if not sku or not nome:
                 continue
 
-            cursor.execute("SELECT id FROM produtos WHERE sku = %s", (sku,))
+            cursor.execute("SELECT id FROM produtos WHERE sku = ?", (sku,))
             if cursor.fetchone():
                 continue
 
             preco = float(pedido.get('produto_preco') or 0)
             cursor.execute(
-                "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (%s,%s,%s,%s,%s,%s)",
+                "INSERT INTO produtos (nome, sku, marca, tamanho, stock, preco) VALUES (?,?,?,?,?,?)",
                 (nome, sku, None, None, STOCK_INICIAL_PRODUTO_RAILWAY, preco)
             )
 
@@ -832,7 +815,7 @@ def atualizar_pedido_fornecedor_railway(pedido_id):
         sincronizar_produtos_dos_pedidos([pedido_loja])
 
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
         try:
             produto = encontrar_produto_fornecedor(cursor, pedido_loja)
             if not produto:
@@ -847,7 +830,7 @@ def atualizar_pedido_fornecedor_railway(pedido_id):
                 }), 409
 
             cursor.execute(
-                "UPDATE produtos SET stock = stock - %s WHERE id = %s",
+                "UPDATE produtos SET stock = stock - ? WHERE id = ?",
                 (quantidade, produto['id'])
             )
 
@@ -881,9 +864,9 @@ def atualizar_pedido_fornecedor_railway(pedido_id):
 def criar_restock_automatico(nome_produto, sku_fornecedor, stock_restante):
     try:
         db = get_db()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor()
 
-        cursor.execute("SELECT * FROM produtos WHERE sku = %s", (sku_fornecedor,))
+        cursor.execute("SELECT * FROM produtos WHERE sku = ?", (sku_fornecedor,))
         produto = cursor.fetchone()
         if not produto:
             print(f"[RESTOCK] Produto não encontrado no fornecedor: {sku_fornecedor}")
@@ -903,18 +886,18 @@ def criar_restock_automatico(nome_produto, sku_fornecedor, stock_restante):
         total = float(produto['preco']) * QUANTIDADE_RESTOCK
 
         cursor.execute(
-            "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (%s,%s,%s,'pendente',%s)",
+            "INSERT INTO pedidos (parceiro_id, referencia_externa, total, estado, criado_em) VALUES (?,?,?,'pendente',?)",
             (parceiro_id, ref, round(total, 2), datetime.now())
         )
         pedido_id = cursor.lastrowid
 
         cursor.execute(
-            "INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario) VALUES (%s,%s,%s,%s)",
+            "INSERT INTO pedido_itens (pedido_id, produto_id, quantidade, preco_unitario) VALUES (?,?,?,?)",
             (pedido_id, produto['id'], QUANTIDADE_RESTOCK, float(produto['preco']))
         )
 
         cursor.execute(
-            "UPDATE produtos SET stock = stock - %s WHERE id = %s",
+            "UPDATE produtos SET stock = stock - ? WHERE id = ?",
             (QUANTIDADE_RESTOCK, produto['id'])
         )
 
